@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lector de KDMs</title>
 <!--
-  Babel · Lector de KDMs — v1.4
+  Babel · Lector de KDMs — v1.5
+  v1.5: envía también a la Lista de Ingestas del Babel (tabla peliculas, campo kdm).
+        Pestañas Babel / Mostra en el panel de envío.
   v1.4: lee DCPs (carpeta, disco o CPL suelta) y dice si están encriptados.
   v1.3: se envía a la Mostra aunque no se sepa la sala de algún servidor.
   v1.2: envía las KDMs a la Lista de Ingestas de la Mostra (Supabase, tabla mostra_peliculas, campo kdm).
@@ -130,8 +132,14 @@ tr.group .gcount{font-size:12px;font-weight:500;color:var(--muted);margin-left:8
 .filmfilter{font-size:13px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
 select{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:6px 8px;border-radius:8px;max-width:100%}
 .srv select{width:150px}
-#mostraPanel .mhead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px}
-#mostraPanel .mstatus{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
+#destPanel .mhead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+#destPanel .mtit{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#destPanel .mstatus{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.mtabs{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--panel-2)}
+.mtabs button{border:none;border-radius:0;background:transparent;color:var(--muted);font-weight:600;padding:5px 14px}
+.mtabs button+button{border-left:1px solid var(--line)}
+.mtabs button.on{background:var(--accent);color:var(--accent-ink)}
+.mtabs .mn{display:inline-block;min-width:18px;font-size:11px;padding:0 5px;margin-left:4px;border-radius:999px;background:var(--wait-bg);color:var(--wait);text-align:center}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);display:inline-block}
 .dot.ok{background:var(--ok)} .dot.bad{background:var(--bad)} .dot.wait{background:var(--warn)}
 .mcfg{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
@@ -182,7 +190,7 @@ select{font:inherit;font-size:13px;border:1px solid var(--line);background:var(-
 <div class="wrap">
   <header>
     <div>
-      <h1>Lector de KDMs <small>v1.4</small></h1>
+      <h1>Lector de KDMs <small>v1.5</small></h1>
       <div class="sub">Arrastra las KDMs (.zip o .xml) para ver su validez, o la carpeta de un DCP para saber si está encriptado.</div>
     </div>
     <div>
@@ -233,11 +241,11 @@ select{font:inherit;font-size:13px;border:1px solid var(--line);background:var(-
     </div>
 
     </div>
-    <div class="panel" id="mostraPanel"></div>
+    <div class="panel" id="destPanel"></div>
 
     <div class="panel" id="srvPanel">
       <h2>Salas de los servidores</h2>
-      <p>Si sabes en qué sala está un servidor, indícalo y se recordará en este navegador; así la Mostra marca esa sala. Es opcional.</p>
+      <p>Si sabes en qué sala está un servidor, indícalo y se recordará en este navegador; así la Lista de Ingestas (Babel o Mostra) marca esa sala. Es opcional.</p>
       <div id="srvList"></div>
     </div>
   </div>
@@ -710,9 +718,7 @@ function loadFiles(list){
     if (added) msg.push(added + (added === 1 ? ' KDM' : ' KDMs'));
     if (msg.length) toast('Cargado: ' + msg.join(' y '));
     else if (!state.errors.length) toast('No se ha encontrado ninguna KDM ni DCP nuevo');
-    if ((added || addedDcp) && mostra.url && mostra.key){
-      mostraLoad().then(function(){ if (mostra.auto) mostraSend(true); });
-    }
+    if (added || addedDcp) destTrasCargar();
   });
 }
 
@@ -763,7 +769,7 @@ function render(){
   $('kdmZone').className = hasK ? '' : 'hidden';
   $('srvPanel').className = hasK ? 'panel' : 'panel hidden';
   $('pFrom').parentNode.style.display = hasK ? '' : 'none';
-  if (!hasK){ renderMostra(); return; }
+  if (!hasK){ renderDest(); return; }
 
   var now = new Date(), per = getPeriod(), hasPer = !!(per.from || per.to);
   var q = state.filter, list = sorted(), rows = [], counts = { ok:0, warn:0, wait:0, bad:0, none:0, nocover:0 };
@@ -839,7 +845,7 @@ function render(){
 
   renderFilms(now, per);
   renderServers();
-  renderMostra();
+  renderDest();
 }
 function stat(code, n, label){ return '<span class="stat' + (state.statusFilter === code ? ' on' : '') + '" data-f="' + code + '"><b>' + n + '</b> ' + label + '</span>'; }
 function kv(a, b){ return '<div><span>' + esc(a) + '</span><span>' + esc(b || '—') + '</span></div>'; }
@@ -1197,60 +1203,92 @@ $('btnClear').addEventListener('click', function(){
 });
 
 /* ================================================================
-   Mostra · Lista de Ingestas (Supabase)
-   Lee la tabla mostra_peliculas y rellena el campo "kdm" de cada película:
+   Envío a la Lista de Ingestas (Supabase): Babel y Mostra
+   Hay dos destinos, cada uno con su tabla, sus credenciales y su
+   emparejado de películas:
+     · Babel  → tabla peliculas         (Lista de Ingestas v1.23 o posterior)
+     · Mostra → tabla mostra_peliculas  (Ingestas Mostra v2.0 o posterior)
+   En las dos se rellena el campo "kdm" de cada película:
    { salas: [S1..S5 true/false], desde: "AAAA-MM-DDTHH:MM", hasta: "…", nota }
-   (el mismo formato que usa la Mostra v2.0, en hora local).
+   (hora local, el mismo formato en las dos listas).
    Solo se tocan las columnas kdm y enc (enc = 2 → "KDMs"); el resto de la
-   película no se modifica. La Mostra recibe el cambio al momento por Realtime.
+   película no se modifica. Las listas reciben el cambio al momento por Realtime.
    ================================================================ */
-var MOSTRA_TABLE = 'mostra_peliculas';
-var LS_MOSTRA = 'babel.kdmlector.mostra', LS_MAP = 'babel.kdmlector.mostraMap';
-var mostra = { url: '', key: '', auto: false, rows: null, loading: false, error: '', map: {}, skip: {}, sending: false, cfgOpen: false, lastLoad: null };
+var DESTS = {
+  babel: {
+    nombre: 'Babel', en: 'en la lista del Babel', a: 'a la lista del Babel',
+    table: 'peliculas', select: 'row_id,pelicula,enc,kdm,archivo,date',
+    lsCfg: 'babel.kdmlector.babel', lsMap: 'babel.kdmlector.babelMap',
+    // Credenciales que guarda la Lista de Ingestas (mismo dominio → mismo localStorage)
+    fbUrl: ['supabase_url'], fbKey: ['supabase_key'],
+    sinKdm: 'La tabla peliculas no tiene el campo kdm: hace falta la Lista de Ingestas v1.23 (en Supabase: alter table peliculas add column kdm jsonb;)',
+    ayuda: 'Usa el mismo proyecto de Supabase que la Lista de Ingestas del Babel. En los ordenadores donde ya está configurada se rellena solo.'
+  },
+  mostra: {
+    nombre: 'Mostra', en: 'en la Mostra', a: 'a la Mostra',
+    table: 'mostra_peliculas', select: 'row_id,pelicula,enc,kdm,archivos',
+    lsCfg: 'babel.kdmlector.mostra', lsMap: 'babel.kdmlector.mostraMap',
+    fbUrl: ['mostra_supabase_url', 'supabase_url'], fbKey: ['mostra_supabase_key', 'supabase_key'],
+    sinKdm: 'La tabla mostra_peliculas no tiene el campo kdm: actualiza la Mostra a v2.0 (setup-supabase.sql)',
+    ayuda: 'Usa el mismo proyecto de Supabase que la Mostra. En los ordenadores donde ya está configurada la Lista de Ingestas se rellena solo.'
+  }
+};
+var DEST_IDS = ['babel', 'mostra'];
+var LS_DEST = 'babel.kdmlector.dest';
+var destActual = 'babel';
 
 function lsGet(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
 function lsSet(k, v){ try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch(e){} }
+function primero(keys){ for (var i = 0; i < keys.length; i++){ var v = lsGet(keys[i]); if (v) return v; } return ''; }
 
-(function initMostra(){
-  var own = {};
-  try { own = JSON.parse(lsGet(LS_MOSTRA) || '{}') || {}; } catch(e){}
-  // Si no hay credenciales propias, se usan las de la Mostra o las de la Lista
-  // de Ingestas normal (mismo dominio pabloogooitia.github.io → mismo localStorage)
-  mostra.url = own.url || lsGet('mostra_supabase_url') || lsGet('supabase_url') || '';
-  mostra.key = own.key || lsGet('mostra_supabase_key') || lsGet('supabase_key') || '';
-  mostra.auto = !!own.auto;
-  try { mostra.map = JSON.parse(lsGet(LS_MAP) || '{}') || {}; } catch(e){ mostra.map = {}; }
+(function initDests(){
+  DEST_IDS.forEach(function(id){
+    var d = DESTS[id], own = {};
+    try { own = JSON.parse(lsGet(d.lsCfg) || '{}') || {}; } catch(e){}
+    d.id = id;
+    // Credenciales escritas a mano en el lector; si no hay, las de la propia lista
+    d.own = { url: own.url || '', key: own.key || '' };
+    d.url = d.own.url || primero(d.fbUrl);
+    d.key = d.own.key || primero(d.fbKey);
+    d.auto = !!own.auto;
+    d.rows = null; d.loading = false; d.error = ''; d.skip = {}; d.sending = false; d.cfgOpen = false; d.lastLoad = null;
+    try { d.map = JSON.parse(lsGet(d.lsMap) || '{}') || {}; } catch(e){ d.map = {}; }
+  });
+  var g = lsGet(LS_DEST);
+  if (DESTS[g]) destActual = g;
 })();
-function saveMostraCfg(){ lsSet(LS_MOSTRA, JSON.stringify({ url: mostra.url, key: mostra.key, auto: mostra.auto })); }
-function saveMostraMap(){ lsSet(LS_MAP, JSON.stringify(mostra.map)); }
+function D(){ return DESTS[destActual]; }
+function conectado(d){ return !!(d.url && d.key); }
+function saveDestCfg(d){ lsSet(d.lsCfg, JSON.stringify({ url: d.own.url, key: d.own.key, auto: d.auto })); }
+function saveDestMap(d){ lsSet(d.lsMap, JSON.stringify(d.map)); }
 
-function sb(path, opts){
+function sb(d, path, opts){
   opts = opts || {};
-  var h = { 'apikey': mostra.key, 'Authorization': 'Bearer ' + mostra.key };
+  var h = { 'apikey': d.key, 'Authorization': 'Bearer ' + d.key };
   if (opts.headers) for (var x in opts.headers) if (opts.headers.hasOwnProperty(x)) h[x] = opts.headers[x];
-  return fetch(mostra.url.replace(/\/+$/, '') + '/rest/v1/' + path, { method: opts.method || 'GET', headers: h, body: opts.body })
+  return fetch(d.url.replace(/\/+$/, '') + '/rest/v1/' + path, { method: opts.method || 'GET', headers: h, body: opts.body })
     .then(function(r){
       if (!r.ok){ var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
       return r.text().then(function(t){ return t ? JSON.parse(t) : null; });
     });
 }
-function sbErrorText(e){
+function sbErrorText(d, e){
   if (!e || !e.status) return 'No se pudo conectar con Supabase (¿sin conexión o URL incorrecta?)';
   if (e.status === 401 || e.status === 403) return 'Supabase ha rechazado la clave (HTTP ' + e.status + ')';
-  if (e.status === 404) return 'No existe la tabla ' + MOSTRA_TABLE + ' en ese proyecto de Supabase';
-  if (e.status === 400) return 'La tabla ' + MOSTRA_TABLE + ' no tiene el campo kdm: actualiza la Mostra a v2.0 (setup-supabase.sql)';
+  if (e.status === 404) return 'No existe la tabla ' + d.table + ' en ese proyecto de Supabase';
+  if (e.status === 400) return d.sinKdm;
   return 'Error de Supabase (HTTP ' + e.status + ')';
 }
 
-function mostraLoad(){
-  if (!mostra.url || !mostra.key) return Promise.resolve();
-  mostra.loading = true; mostra.error = ''; renderMostra();
-  return sb(MOSTRA_TABLE + '?select=row_id,pelicula,enc,kdm,archivos&order=pelicula.asc')
+function destLoad(d){
+  if (!conectado(d)) return Promise.resolve();
+  d.loading = true; d.error = ''; renderDest();
+  return sb(d, d.table + '?select=' + d.select + '&order=pelicula.asc')
     .then(function(data){
-      mostra.rows = (data || []).filter(function(r){ return r && (r.pelicula || '').replace(/\s/g, ''); });
-      mostra.lastLoad = new Date();
-    }, function(e){ mostra.error = sbErrorText(e); })
-    .then(function(){ mostra.loading = false; renderMostra(); });
+      d.rows = (data || []).filter(function(r){ return r && (r.pelicula || '').replace(/\s/g, ''); });
+      d.lastLoad = new Date();
+    }, function(e){ d.error = sbErrorText(d, e); })
+    .then(function(){ d.loading = false; renderDest(); });
 }
 
 function norm(s){
@@ -1258,34 +1296,66 @@ function norm(s){
   if (s.normalize) s = s.normalize('NFD').replace(/[̀-ͯ]/g, '');
   return s.replace(/[^a-z0-9]/g, '');
 }
-function mRow(id){
-  if (!mostra.rows) return null;
-  for (var i = 0; i < mostra.rows.length; i++) if (String(mostra.rows[i].row_id) === String(id)) return mostra.rows[i];
+function dRow(d, id){
+  if (!d.rows) return null;
+  for (var i = 0; i < d.rows.length; i++) if (String(d.rows[i].row_id) === String(id)) return d.rows[i];
   return null;
 }
 function archivoNombre(a){ return a && typeof a === 'object' ? (a.nombre || '') : (a || ''); }
+// Nombres de archivo de una película: en el Babel es un solo campo de texto
+// ("archivo"); en la Mostra, una lista de casillas ("archivos").
+function archivosDe(d, r){
+  if (d.id === 'babel') return r.archivo ? [String(r.archivo)] : [];
+  var a = r.archivos || [], out = [];
+  for (var i = 0; i < a.length; i++){ var n = archivoNombre(a[i]); if (n) out.push(n); }
+  return out;
+}
+// Archivo marcado «a proyectar» (solo existe en la Mostra)
+function proyectarDe(d, r){
+  if (d.id !== 'mostra') return null;
+  var p = null, a = r.archivos || [];
+  for (var i = 0; i < a.length; i++) if (a[i] && a[i].proyectar) p = archivoNombre(a[i]);
+  return p;
+}
 function sameFile(a, b){
   var x = norm(a), y = norm(b);
   if (x.length < 6 || y.length < 6) return false;
   return x === y || x.indexOf(y) >= 0 || y.indexOf(x) >= 0;
 }
-
-// Empareja una versión (título de la CPL) con una película de la Mostra.
-// 1) elegida a mano · 2) uno de sus archivos coincide con la CPL · 3) por el nombre
-function mostraMatch(title, film){
-  if (!mostra.rows) return null;
-  var manual = mostra.map[title];
-  if (manual === 'none') return { id: null, how: 'ninguna' };
-  if (manual && mRow(manual)) return { id: mRow(manual).row_id, how: 'manual' };
-  var byFile = [], byName = [], nf = norm(film), i, j;
-  for (i = 0; i < mostra.rows.length; i++){
-    var r = mostra.rows[i], arch = r.archivos || [];
-    for (j = 0; j < arch.length; j++) if (sameFile(archivoNombre(arch[j]), title)){ byFile.push(r); break; }
-    var np = norm(r.pelicula);
-    if (np.length >= 3 && nf.length >= 3 && (np === nf || (nf.length >= 5 && np.indexOf(nf) === 0) || (np.length >= 5 && nf.indexOf(np) === 0))) byName.push(r);
+// De varias candidatas, la añadida más recientemente a la lista (en el Babel
+// una película puede estar dos veces, p. ej. si se reestrena). Si no hay
+// fechas o hay empate, ninguna: se elige a mano.
+function masReciente(list){
+  if (list.length < 2) return list[0] || null;
+  var best = null, bt = 0, empate = false;
+  for (var i = 0; i < list.length; i++){
+    var t = Date.parse(list[i].date) || 0;
+    if (t > bt){ best = list[i]; bt = t; empate = false; }
+    else if (t && t === bt) empate = true;
   }
-  if (byFile.length === 1) return { id: byFile[0].row_id, how: 'archivo' };
-  if (byName.length === 1) return { id: byName[0].row_id, how: 'nombre' };
+  return best && !empate ? best : null;
+}
+
+// Empareja una versión (título de la CPL) con una película de la lista.
+// 1) elegida a mano · 2) uno de sus archivos coincide con la CPL · 3) por el nombre
+function destMatch(d, title, film){
+  if (!d.rows) return null;
+  var manual = d.map[title];
+  if (manual === 'none') return { id: null, how: 'ninguna' };
+  if (manual && dRow(d, manual)) return { id: dRow(d, manual).row_id, how: 'manual' };
+  var byFile = [], exact = [], byName = [], nf = norm(film), i, j, r;
+  for (i = 0; i < d.rows.length; i++){
+    r = d.rows[i];
+    var arch = archivosDe(d, r);
+    for (j = 0; j < arch.length; j++) if (sameFile(arch[j], title)){ byFile.push(r); break; }
+    var np = norm(r.pelicula);
+    if (np.length < 3 || nf.length < 3) continue;
+    if (np === nf) exact.push(r);
+    else if ((nf.length >= 5 && np.indexOf(nf) === 0) || (np.length >= 5 && nf.indexOf(np) === 0)) byName.push(r);
+  }
+  if ((r = masReciente(byFile))) return { id: r.row_id, how: 'archivo' };
+  if ((r = masReciente(exact))) return { id: r.row_id, how: 'nombre' };
+  if (!exact.length && (r = masReciente(byName))) return { id: r.row_id, how: 'nombre' };
   return null;
 }
 
@@ -1294,17 +1364,17 @@ function fromLocalInput(s){
   var m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(s || '');
   return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) : null;
 }
-function kdmLeerMostra(r){
+function kdmLeerFila(r){
   var k = r && r.kdm && typeof r.kdm === 'object' ? r.kdm : {};
   var s = [];
   for (var i = 0; i < 5; i++) s.push(!!(k.salas && k.salas[i]));
   return { salas: s, desde: k.desde || '', hasta: k.hasta || '', nota: k.nota || '' };
 }
 
-// Qué se escribiría en cada película de la Mostra
-function mostraPlan(){
+// Qué se escribiría en cada película de la lista d
+function destPlan(d){
   var res = { entries: [], unmatched: [] };
-  if (!mostra.rows) return res;
+  if (!d.rows) return res;
   var titles = {}, order = [], i, t;
   for (i = 0; i < state.kdms.length; i++){
     var k = state.kdms[i];
@@ -1319,19 +1389,18 @@ function mostraPlan(){
   var byRow = {}, rowOrder = [];
   for (i = 0; i < order.length; i++){
     t = titles[order[i]];
-    t.match = mostraMatch(t.title, t.film);
+    t.match = destMatch(d, t.title, t.film);
     if (!t.match || !t.match.id){ res.unmatched.push(t); continue; }
     var id = String(t.match.id);
-    if (!byRow[id]){ byRow[id] = { id: t.match.id, row: mRow(id), titles: [] }; rowOrder.push(id); }
+    if (!byRow[id]){ byRow[id] = { id: t.match.id, row: dRow(d, id), titles: [] }; rowOrder.push(id); }
     byRow[id].titles.push(t);
   }
   var now = new Date();
   for (i = 0; i < rowOrder.length; i++){
-    var e = byRow[rowOrder[i]], r = e.row, old = kdmLeerMostra(r);
-    // Si la película ya tiene un archivo "a proyectar" y coincide con una de
-    // las versiones, solo cuentan las KDMs de esa versión.
-    var proj = null, arch = r.archivos || [];
-    for (var a = 0; a < arch.length; a++) if (arch[a] && arch[a].proyectar) proj = archivoNombre(arch[a]);
+    var e = byRow[rowOrder[i]], r = e.row, old = kdmLeerFila(r);
+    // Si la película ya tiene un archivo "a proyectar" (Mostra) y coincide con
+    // una de las versiones, solo cuentan las KDMs de esa versión.
+    var proj = proyectarDe(d, r);
     var use = e.titles;
     if (proj && e.titles.length > 1){
       var only = e.titles.filter(function(tt){ return sameFile(proj, tt.title); });
@@ -1351,7 +1420,7 @@ function mostraPlan(){
       // Se envía aunque falte la sala de algún servidor: las fechas y la marca
       // de KDMs siempre; las salas conocidas se marcan; si hay KDMs para los 5
       // servidores (todas las salas del Babel) se marcan todas; las que no se
-      // saben se apuntan en la nota para marcarlas a mano en la Mostra.
+      // saben se apuntan en la nota para marcarlas a mano en la lista.
       var vigentes = ks.filter(function(k){ return k.to && k.to >= now; });
       if (vigentes.length) ks = vigentes;
       var salasN = old.salas.slice(), desde = null, hasta = null, devs = {}, nDevs = 0, sinSala = [], nuevas = [];
@@ -1384,6 +1453,11 @@ function mostraPlan(){
   res.entries.sort(function(x, y){ return (x.row.pelicula || '').toLowerCase() < (y.row.pelicula || '').toLowerCase() ? -1 : 1; });
   return res;
 }
+function porEnviar(d, plan){
+  var n = 0;
+  plan.entries.forEach(function(e){ if (e.changed && !d.skip[String(e.id)]) n++; });
+  return n;
+}
 
 function salas5(arr, nuevas){
   var h = '<span class="salas5">';
@@ -1391,42 +1465,62 @@ function salas5(arr, nuevas){
   return h + '</span>';
 }
 function fmtInput(s){ var d = fromLocalInput(s); return d ? fmtShort(d) : '—'; }
-function mostraOptions(selId){
-  var o = '<option value="">— elegir película de la Mostra —</option><option value="none"' + (selId === 'none' ? ' selected' : '') + '>No es de la Mostra</option>';
-  (mostra.rows || []).forEach(function(r){ o += '<option value="' + esc(r.row_id) + '"' + (String(selId) === String(r.row_id) ? ' selected' : '') + '>' + esc(r.pelicula) + '</option>'; });
+// En el Babel el desplegable añade el día en que se añadió la película, por si
+// está repetida
+function filaEtiqueta(d, r){
+  var f = d.id === 'babel' && r.date ? new Date(r.date) : null;
+  return (r.pelicula || '') + (f && !isNaN(f) ? ' · ' + pad(f.getDate()) + '/' + pad(f.getMonth() + 1) + '/' + String(f.getFullYear()).slice(2) : '');
+}
+function destOptions(d, selId){
+  var o = '<option value="">— elegir película —</option><option value="none"' + (selId === 'none' ? ' selected' : '') + '>No está ' + d.en + '</option>';
+  (d.rows || []).forEach(function(r){ o += '<option value="' + esc(r.row_id) + '"' + (String(selId) === String(r.row_id) ? ' selected' : '') + '>' + esc(filaEtiqueta(d, r)) + '</option>'; });
   return o;
 }
 var HOW = { archivo: 'por archivo', nombre: 'por nombre', manual: 'elegida a mano' };
 
-function renderMostra(){
-  var el = $('mostraPanel');
+function renderDest(){
+  var el = $('destPanel');
   if (!el) return;
   if (document.activeElement && el.contains(document.activeElement) && document.activeElement.type === 'text') return;
-  var h = '<div class="mhead"><h2 style="margin:0">Lista de Ingestas · Mostra</h2><div class="mstatus">';
-  var conf = !!(mostra.url && mostra.key);
+  var d = D(), conf = conectado(d), plan = null, n = 0;
+
+  // Pestañas Babel / Mostra, con cuántas películas hay por enviar en cada una
+  var tabs = '<div class="mtabs">';
+  DEST_IDS.forEach(function(id){
+    var x = DESTS[id], c = 0;
+    if (x.rows && !x.error){
+      var p = destPlan(x);
+      c = porEnviar(x, p);
+      if (id === destActual) plan = p;
+    }
+    tabs += '<button type="button" data-d="' + id + '"' + (id === destActual ? ' class="on"' : '') + '>' + x.nombre +
+      (c ? ' <span class="mn">' + c + '</span>' : '') + '</button>';
+  });
+  tabs += '</div>';
+
+  var h = '<div class="mhead"><div class="mtit"><h2 style="margin:0">Enviar a la Lista de Ingestas</h2>' + tabs + '</div><div class="mstatus">';
   if (!conf) h += '<span class="dot"></span>Sin conectar';
-  else if (mostra.loading) h += '<span class="dot wait"></span>Cargando…';
-  else if (mostra.error) h += '<span class="dot bad"></span>' + esc(mostra.error);
-  else if (mostra.rows) h += '<span class="dot ok"></span>' + mostra.rows.length + ' películas en la Mostra · ' + fmtTime(mostra.lastLoad);
+  else if (d.loading) h += '<span class="dot wait"></span>Cargando…';
+  else if (d.error) h += '<span class="dot bad"></span>' + esc(d.error);
+  else if (d.rows) h += '<span class="dot ok"></span>' + d.rows.length + ' películas ' + d.en + ' · ' + fmtTime(d.lastLoad);
   if (conf) h += ' <button type="button" data-m="reload">Recargar</button>';
   h += ' <button type="button" data-m="cfg">' + (conf ? 'Supabase' : 'Conectar') + '</button></div></div>';
 
-  if (mostra.cfgOpen || !conf){
-    h += '<p>Usa el mismo proyecto de Supabase que la Mostra. En los ordenadores donde ya está configurada la Lista de Ingestas se rellena solo.</p>' +
-      '<div class="mcfg"><input type="text" id="mUrl" placeholder="https://xxxx.supabase.co" value="' + esc(mostra.url) + '">' +
-      '<input type="text" id="mKey" placeholder="Anon key (eyJ…)" value="' + esc(mostra.key) + '">' +
+  if (d.cfgOpen || !conf){
+    h += '<p>' + d.ayuda + '</p>' +
+      '<div class="mcfg"><input type="text" id="mUrl" placeholder="https://xxxx.supabase.co" value="' + esc(d.url) + '">' +
+      '<input type="text" id="mKey" placeholder="Anon key (eyJ…)" value="' + esc(d.key) + '">' +
       '<button type="button" class="primary" data-m="save">Guardar</button></div>';
   }
-  if (conf && mostra.rows && !mostra.error){
-    var plan = mostraPlan(), n = 0;
-    if (!plan.entries.length && !plan.unmatched.length) h += '<p>Carga KDMs para enviarlas a la Mostra.</p>';
+  if (conf && plan){
+    if (!plan.entries.length && !plan.unmatched.length) h += '<p>Carga KDMs para enviarlas ' + d.a + '.</p>';
     else h += '<p>Con los DCPs se marca la encriptación de cada película (<b>LIBRE</b> o <b>KDMs</b>); con las KDMs se rellenan además las salas, desde y hasta (si hay varias salas, el periodo en que valen todas). Solo se tocan esos campos.</p>';
     h += '<div>';
     plan.entries.forEach(function(e){
-      var id = String(e.id), checked = e.changed && !e.blocked && !mostra.skip[id];
+      var id = String(e.id), checked = e.changed && !d.skip[id];
       if (checked) n++;
       var vers = e.titles.map(function(t){
-        return '<span>' + esc(t.title) + ' · ' + (HOW[t.match.how] || '') + '</span><select data-t="' + esc(t.title) + '">' + mostraOptions(t.match.id) + '</select>';
+        return '<span>' + esc(t.title) + ' · ' + (HOW[t.match.how] || '') + '</span><select data-t="' + esc(t.title) + '">' + destOptions(d, t.match.id) + '</select>';
       }).join('<br>');
       var ENC = ['sin indicar', 'LIBRE', 'KDMs'];
       var encLine = '<div><span class="lbl">Encriptación</span> <b>' + ENC[e.encNext] + '</b>' + (e.encChange ? ' <span class="old">' + ENC[e.encOld] + '</span>' : '') +
@@ -1439,45 +1533,45 @@ function renderMostra(){
           '<div><span class="lbl">Hasta</span> ' + fmtInput(e.next.hasta) + (e.old.hasta && e.old.hasta !== e.next.hasta ? ' <span class="old">' + fmtInput(e.old.hasta) + '</span>' : '') + '</div>' +
           (e.todas ? '<div class="hint">KDMs para los 5 servidores: todas las salas</div>' : '') +
           (e.sinSala.length ? '<div class="hint" style="white-space:normal">Sala sin identificar: ' + esc(e.sinSala.join(', ')) + ' (queda en la nota)</div>' : '') +
-          (e.sinNinguna ? '<div class="hint" style="white-space:normal;color:var(--warn)">En la Mostra saldrá «KDM pendiente» hasta que marques sus salas allí</div>' : '');
+          (e.sinNinguna ? '<div class="hint" style="white-space:normal;color:var(--warn)">' + (d.id === 'babel' ? 'En la lista del Babel' : 'En la Mostra') + ' saldrá «KDM pendiente» hasta que marques sus salas allí</div>' : '');
       }
-      var badge = e.blocked ? '' : e.changed ? '<span class="badge b-wait">Se actualizará</span>' : '<span class="badge b-ok">Ya está al día</span>';
-      h += '<div class="mrow"><div class="mchk"><input type="checkbox" data-c="' + esc(id) + '"' + (checked ? ' checked' : '') + (!e.changed || e.blocked ? ' disabled' : '') + '></div>' +
-        '<div class="mfilm"><b>' + esc(e.row.pelicula) + '</b> ' + badge +
+      var badge = e.changed ? '<span class="badge b-wait">Se actualizará</span>' : '<span class="badge b-ok">Ya está al día</span>';
+      h += '<div class="mrow"><div class="mchk"><input type="checkbox" data-c="' + esc(id) + '"' + (checked ? ' checked' : '') + (!e.changed ? ' disabled' : '') + '></div>' +
+        '<div class="mfilm"><b>' + esc(filaEtiqueta(d, e.row)) + '</b> ' + badge +
           (e.byProj ? '<div class="hint">Solo la versión marcada «a proyectar» en la Mostra</div>' : '') +
           '<div class="mver">' + vers + '</div></div>' +
         '<div class="mval">' + val + '</div></div>';
     });
     h += '</div>';
     if (plan.unmatched.length){
-      h += '<div class="munm"><h3>Sin película de la Mostra (' + plan.unmatched.length + ')</h3>';
+      h += '<div class="munm"><h3>Sin película ' + d.en + ' (' + plan.unmatched.length + ')</h3>';
       plan.unmatched.forEach(function(t){
-        h += '<div class="mver" style="margin:4px 0"><span><b>' + esc(t.film) + '</b> · ' + esc(t.title) + '</span><select data-t="' + esc(t.title) + '">' + mostraOptions(t.match ? t.match.id || 'none' : '') + '</select></div>';
+        h += '<div class="mver" style="margin:4px 0"><span><b>' + esc(t.film) + '</b> · ' + esc(t.title) + '</span><select data-t="' + esc(t.title) + '">' + destOptions(d, t.match ? t.match.id || 'none' : '') + '</select></div>';
       });
       h += '</div>';
     }
-    h += '<div class="mfoot"><label><input type="checkbox" data-m="auto"' + (mostra.auto ? ' checked' : '') + '> Enviar automáticamente al cargar KDMs</label>' +
-      '<button type="button" class="primary" data-m="send"' + (n && !mostra.sending ? '' : ' disabled') + '>' +
-      (mostra.sending ? 'Enviando…' : 'Enviar ' + n + (n === 1 ? ' película' : ' películas') + ' a la Mostra') + '</button></div>';
+    h += '<div class="mfoot"><label><input type="checkbox" data-m="auto"' + (d.auto ? ' checked' : '') + '> Enviar automáticamente ' + d.a + ' al cargar KDMs</label>' +
+      '<button type="button" class="primary" data-m="send"' + (n && !d.sending ? '' : ' disabled') + '>' +
+      (d.sending ? 'Enviando…' : 'Enviar ' + n + (n === 1 ? ' película ' : ' películas ') + d.a) + '</button></div>';
   }
   el.innerHTML = h;
 }
 
-function mostraSend(auto){
-  if (mostra.sending) return;
-  mostra.sending = true; renderMostra();
+function destSend(d, auto){
+  if (d.sending) return Promise.resolve();
+  d.sending = true; renderDest();
   var hechos = 0, fallo = null;
-  // Se relee la tabla justo antes para no pisar cambios hechos desde la Mostra
-  mostraLoad().then(function(){
-    if (mostra.error) throw { status: 0, msg: mostra.error };
-    var plan = mostraPlan().entries.filter(function(e){
-      return e.changed && !e.blocked && (auto ? e.autoOk : !mostra.skip[String(e.id)]);
+  // Se relee la tabla justo antes para no pisar cambios hechos desde la lista
+  return destLoad(d).then(function(){
+    if (d.error) throw { status: 0, msg: d.error };
+    var plan = destPlan(d).entries.filter(function(e){
+      return e.changed && (auto ? e.autoOk : !d.skip[String(e.id)]);
     });
     var chain = Promise.resolve();
     plan.forEach(function(e){
       chain = chain.then(function(){
         if (fallo) return;
-        return sb(MOSTRA_TABLE + '?row_id=eq.' + encodeURIComponent(e.id), {
+        return sb(d, d.table + '?row_id=eq.' + encodeURIComponent(e.id), {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
           body: JSON.stringify(e.next ? { kdm: e.next, enc: e.encNext } : { enc: e.encNext })
@@ -1486,39 +1580,62 @@ function mostraSend(auto){
     });
     return chain;
   }).then(null, function(err){ fallo = err; }).then(function(){
-    mostra.sending = false;
-    if (fallo) toast(fallo.msg || sbErrorText(fallo));
-    else if (hechos) toast(hechos + (hechos === 1 ? ' película actualizada' : ' películas actualizadas') + ' en la Mostra');
-    else if (!auto) toast('No había nada que actualizar');
-    return mostraLoad();
+    d.sending = false;
+    if (fallo) toast(d.nombre + ': ' + (fallo.msg || sbErrorText(d, fallo)));
+    else if (hechos) toast(hechos + (hechos === 1 ? ' película actualizada ' : ' películas actualizadas ') + d.en);
+    else if (!auto) toast('No había nada que actualizar ' + d.en);
+    return destLoad(d);
   });
 }
 
-$('mostraPanel').addEventListener('click', function(e){
-  var m = e.target.getAttribute && e.target.getAttribute('data-m');
-  if (m === 'cfg'){ mostra.cfgOpen = !mostra.cfgOpen; renderMostra(); }
-  else if (m === 'reload') mostraLoad();
-  else if (m === 'save'){
-    mostra.url = $('mUrl').value.replace(/^\s+|\s+$/g, '');
-    mostra.key = $('mKey').value.replace(/^\s+|\s+$/g, '');
-    saveMostraCfg(); mostra.cfgOpen = false; mostra.rows = null;
-    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-    mostraLoad();
+// Al cargar archivos nuevos: se releen las listas conectadas y, en las que
+// tengan activado el envío automático, se envía (una detrás de otra).
+function destTrasCargar(){
+  var chain = Promise.resolve();
+  DEST_IDS.forEach(function(id){
+    var d = DESTS[id];
+    if (!conectado(d)) return;
+    chain = chain.then(function(){ return destLoad(d).then(function(){ if (d.auto && !d.error) return destSend(d, true); }); });
+  });
+  return chain;
+}
+
+$('destPanel').addEventListener('click', function(e){
+  var el = e.target;
+  while (el && el !== this && !(el.getAttribute && el.getAttribute('data-d') !== null)) el = el.parentNode;
+  if (el && el !== this){
+    destActual = el.getAttribute('data-d');
+    lsSet(LS_DEST, destActual);
+    var nd = D();
+    if (conectado(nd) && !nd.rows && !nd.loading) destLoad(nd); else renderDest();
+    return;
   }
-  else if (m === 'send') mostraSend(false);
+  var d = D(), m = e.target.getAttribute && e.target.getAttribute('data-m');
+  if (m === 'cfg'){ d.cfgOpen = !d.cfgOpen; renderDest(); }
+  else if (m === 'reload') destLoad(d);
+  else if (m === 'save'){
+    d.own.url = $('mUrl').value.replace(/^\s+|\s+$/g, '');
+    d.own.key = $('mKey').value.replace(/^\s+|\s+$/g, '');
+    d.url = d.own.url || primero(d.fbUrl);
+    d.key = d.own.key || primero(d.fbKey);
+    saveDestCfg(d); d.cfgOpen = false; d.rows = null;
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    destLoad(d);
+  }
+  else if (m === 'send') destSend(d, false);
 });
-$('mostraPanel').addEventListener('change', function(e){
-  var t = e.target;
-  if (t.getAttribute('data-m') === 'auto'){ mostra.auto = t.checked; saveMostraCfg(); return; }
+$('destPanel').addEventListener('change', function(e){
+  var t = e.target, d = D();
+  if (t.getAttribute('data-m') === 'auto'){ d.auto = t.checked; saveDestCfg(d); return; }
   var c = t.getAttribute('data-c');
-  if (c !== null){ if (t.checked) delete mostra.skip[c]; else mostra.skip[c] = true; renderMostra(); return; }
+  if (c !== null){ if (t.checked) delete d.skip[c]; else d.skip[c] = true; renderDest(); return; }
   var title = t.getAttribute('data-t');
   if (title !== null){
-    if (t.value) mostra.map[title] = t.value; else delete mostra.map[title];
-    saveMostraMap(); renderMostra();
+    if (t.value) d.map[title] = t.value; else delete d.map[title];
+    saveDestMap(d); renderDest();
   }
 });
-if (mostra.url && mostra.key) mostraLoad();
+DEST_IDS.forEach(function(id){ if (conectado(DESTS[id])) destLoad(DESTS[id]); });
 
 /* Tema */
 function applyTheme(t){
