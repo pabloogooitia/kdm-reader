@@ -1,3 +1,4 @@
+[README (2).md](https://github.com/user-attachments/files/35774623/README.2.md)
 # Lector de KDMs — Cines Babel
 
 Herramienta de un solo archivo (`index.html`) para revisar KDMs sin necesitar el resumen de la distribuidora, y para saber si un DCP está encriptado antes de ingestarlo.
@@ -19,15 +20,16 @@ Herramienta de un solo archivo (`index.html`) para revisar KDMs sin necesitar el
 - **Comprobar periodo**: indicas el primer y el último día de proyección y te dice qué KDMs no lo cubren.
 - Si el ZIP trae la CPL, comprueba que la KDM corresponde a esa CPL y que incluye todas sus claves.
 - **Salas de los servidores** (opcional): asocias el número de serie de un servidor a su sala (Sala 1–5) una sola vez y queda guardado en ese navegador (localStorage).
-- **Envío a la Lista de Ingestas de la Mostra**: con los DCPs marca la encriptación de cada película (LIBRE o KDMs). Con las KDMs, además, se conecta al mismo Supabase que la Mostra (tabla `mostra_peliculas`) y rellena la KDM de cada película (salas S1–S5, válida desde y hasta) y la marca como *KDMs*. Solo modifica los campos `kdm` y `enc`; el resto de la película no se toca. Las películas se emparejan por el nombre de archivo (si la CPL está entre los archivos de la película) o por el título; si no las encuentra, se eligen a mano y la elección se recuerda. Si la película tiene un archivo marcado «a proyectar», solo cuentan las KDMs de esa versión. Las salas que ya estaban marcadas se mantienen. Se envía aunque no se sepa la sala de ningún servidor: siempre van las fechas; se marcan las salas conocidas; si hay KDMs para los 5 servidores se marcan todas; y los servidores sin sala se apuntan en la nota de la película para marcarlos a mano en la Mostra. Hay una opción para enviar automáticamente al cargar las KDMs.
+- **Envío a la Lista de Ingestas (Babel y Mostra)**: el panel de envío tiene dos pestañas, **Babel** (la Lista de Ingestas normal, tabla `peliculas`, desde la v1.23 de la lista) y **Mostra** (tabla `mostra_peliculas`), cada una con su conexión, su emparejado de películas y su opción de envío automático. Con los DCPs marca la encriptación de cada película (LIBRE o KDMs). Con las KDMs, además, rellena la KDM de cada película (salas S1–S5, válida desde y hasta) y la marca como *KDMs*. Solo modifica los campos `kdm` y `enc`; el resto de la película no se toca. Las películas se emparejan por el nombre de archivo (si la CPL está en el campo Archivo de la película) o por el título; si no las encuentra, se eligen a mano y la elección se recuerda. En el Babel, si el título está repetido (por ejemplo, un reestreno), se elige la película añadida más recientemente. En la Mostra, si la película tiene un archivo marcado «a proyectar», solo cuentan las KDMs de esa versión. Las salas que ya estaban marcadas se mantienen. Se envía aunque no se sepa la sala de ningún servidor: siempre van las fechas; se marcan las salas conocidas; si hay KDMs para los 5 servidores se marcan todas; y los servidores sin sala se apuntan en la nota de la película para marcarlos a mano en la lista. Hay una opción para enviar automáticamente al cargar las KDMs (se activa por separado en cada pestaña).
 - Botones para copiar un resumen en texto y para exportar CSV (separado por `;`, se abre en Excel).
 - Modo claro/oscuro.
 
 Los archivos se procesan en el navegador y no se suben a ningún sitio; a Supabase solo se envían las fechas y las salas. No tiene dependencias externas.
 
-Credenciales de Supabase: si el lector está en el mismo dominio que la Lista de Ingestas (`pabloogooitia.github.io`), usa las que ya estén guardadas en ese navegador para la Mostra o para la lista normal. Si no hay ninguna, se introducen con el botón **Conectar**.
+Credenciales de Supabase: si el lector está en el mismo dominio que la Lista de Ingestas (`pabloogooitia.github.io`), cada pestaña usa las que ya estén guardadas en ese navegador: la de Babel, las de la Lista de Ingestas; la de Mostra, las de la Mostra (o las de la lista normal si no hay). Si no hay ninguna, se introducen con el botón **Conectar**.
 
 ## Changelog
+- **v1.5** (03/12/2026): envío también a la Lista de Ingestas del Babel (tabla `peliculas`). Pestañas Babel / Mostra en el panel de envío, con conexión y envío automático propios.
 - **v1.4** (31/10/2026): lectura de DCPs (encriptado o libre, datos técnicos y KDMs que lo cubren) y envío de la encriptación a la Mostra.
 - **v1.3** (31/10/2026): se puede enviar a la Mostra aunque falte la sala de algún servidor.
 - **v1.2** (31/10/2026): envío de las KDMs a la Lista de Ingestas de la Mostra (Supabase). La sala de cada servidor se elige en un desplegable (Sala 1–5).
