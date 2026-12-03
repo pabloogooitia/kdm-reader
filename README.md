@@ -1,4 +1,3 @@
-[README (2).md](https://github.com/user-attachments/files/35774623/README.2.md)
 # Lector de KDMs — Cines Babel
 
 Herramienta de un solo archivo (`index.html`) para revisar KDMs sin necesitar el resumen de la distribuidora, y para saber si un DCP está encriptado antes de ingestarlo.
