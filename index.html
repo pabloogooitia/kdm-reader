@@ -6,7 +6,7 @@
 <title>Lector de KDMs</title>
 <!--
   Babel · Lector de KDMs — v1.7
-  v1.7: etiqueta imprimible para el pen (1/4 de A4, una por hoja): películas, números 1–5 y fecha.
+  v1.7: etiqueta imprimible para el pen (1/4 de A4, hasta cuatro por hoja): películas, números 1–5 y fecha.
   v1.6: las salas de los servidores se guardan en Supabase (tabla kdm_servidores), no en el código.
   v1.5: envía también a la Lista de Ingestas del Babel (tabla peliculas, campo kdm).
         Pestañas Babel / Mostra en el panel de envío.
@@ -196,12 +196,12 @@ select{font:inherit;font-size:13px;border:1px solid var(--line);background:var(-
 .etq-nota{margin-top:10px;text-align:center}
 .etq-hojas{text-align:center}
 .etq-hoja{display:inline}
-.etq{display:inline-flex;flex-direction:column;vertical-align:top;text-align:left;width:148.5mm;height:105mm;box-sizing:border-box;padding:7mm 8mm 6mm;margin:6px;background:#fff;color:#000;border:1px dashed #999;font-family:Arial,Helvetica,sans-serif;overflow:hidden;position:relative}
-.etq-cab{display:flex;align-items:baseline;justify-content:space-between;border-bottom:.5mm solid #000;padding-bottom:1.5mm;margin-bottom:1.5mm}
-.etq-tit{font-size:20pt;font-weight:800}
-.etq-fecha{font-size:9pt;color:#333}
+.etq{display:inline-flex;flex-direction:column;vertical-align:top;text-align:left;width:148.5mm;height:105mm;box-sizing:border-box;padding:6mm 8mm 5mm;margin:6px;background:#fff;color:#000;border:1px dashed #999;font-family:Arial,Helvetica,sans-serif;overflow:hidden;position:relative}
+.etq-cab{display:flex;align-items:baseline;justify-content:space-between;border-bottom:.3mm solid #000;padding-bottom:1mm;margin-bottom:1mm}
+.etq-tit{font-size:8pt;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#333}
+.etq-fecha{font-size:8pt;color:#333}
 .etq-filas{flex:1}
-.etq-fila{display:flex;align-items:center;height:10.5mm;border-bottom:.2mm solid #ddd}
+.etq-fila{display:flex;align-items:center;height:10mm;border-bottom:.2mm solid #ddd}
 .etq-nom{flex:1;min-width:0;font-size:13pt;font-weight:700;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;outline:none;cursor:text;padding:1mm 0}
 .etq-nom.l1{font-size:11pt} .etq-nom.l2{font-size:9.5pt}
 .etq-nom:focus{background:#fff6cc;text-overflow:clip}
@@ -218,7 +218,9 @@ select{font:inherit;font-size:13px;border:1px solid var(--line);background:var(-
   body.etq-abierta .etq-box{padding:0;margin:0;max-width:none;border-radius:0;background:none}
   body.etq-abierta .etq-hoja{display:block;position:relative;width:297mm;height:209mm;overflow:hidden;page-break-after:always}
   body.etq-abierta .etq-hoja:last-child{page-break-after:auto}
-  body.etq-abierta .etq{position:absolute;top:0;left:0;display:flex;margin:0;border:.2mm dashed #aaa}
+  body.etq-abierta .etq{position:absolute;display:flex;margin:0;border:.2mm dashed #aaa}
+  body.etq-abierta .etq.q0{top:0;left:0} body.etq-abierta .etq.q1{top:0;left:148.5mm}
+  body.etq-abierta .etq.q2{top:105mm;left:0} body.etq-abierta .etq.q3{top:105mm;left:148.5mm}
 }
 </style>
 </head>
@@ -1749,7 +1751,8 @@ srvLoad();
 
 /* ================================================================
    Etiqueta para el pen (v1.7)
-   Una etiqueta de 1/4 de A4 horizontal (148,5 × 105 mm, una por hoja)
+   Una etiqueta de 1/4 de A4 horizontal (148,5 × 105 mm). Si no cabe todo
+   en una, salen varias en la misma hoja (hasta cuatro por A4)
    con las películas de las KDMs cargadas y los números 1–5 de cada una,
    para rodear con boli las salas en que ya se han ingestado.
    El nombre sale de la Lista de Ingestas (Babel o Mostra) si la película
@@ -1757,7 +1760,7 @@ srvLoad();
    previa antes de imprimir.
    ================================================================ */
 var etq = { nombres: {}, fuera: {}, abierta: false, fecha: null };
-var ETQ_FILAS = 7;   // películas por etiqueta
+var ETQ_FILAS = 8;   // películas por etiqueta
 
 // "WildHorseNine" → "Wild Horse Nine"
 function bonito(s){
@@ -1802,10 +1805,11 @@ function renderEtq(){
   if (!etiquetas.length) etiquetas.push([]);
 
   var h = '<div class="etq-box"><div class="etq-ui etq-top"><div class="grow"><b>Etiqueta para el pen</b><br>' +
-    '<span>Un cuarto de A4 horizontal, una por hoja. Pulsa un nombre para corregirlo; ✕ lo quita de la etiqueta.</span></div>' +
+    '<span>Un cuarto de A4 horizontal; si no cabe en una, salen varias en la misma hoja. Pulsa un nombre para corregirlo; ✕ lo quita de la etiqueta.</span></div>' +
     '<button type="button" class="primary" data-e="print"' + (pelis.length ? '' : ' disabled') + '>Imprimir</button> <button type="button" data-e="close">Cerrar</button></div>' +
     '<div class="etq-hojas">';
   for (i = 0; i < etiquetas.length; i++){
+    if (i % 4 === 0) h += (i ? '</div>' : '') + '<div class="etq-hoja">';
     var filas = '';
     etiquetas[i].forEach(function(f){
       var nums = '';
@@ -1815,11 +1819,11 @@ function renderEtq(){
         '<button type="button" class="etq-x etq-ui" data-quitar="' + esc(f.key) + '" title="Quitar de la etiqueta">✕</button>' +
         '<span class="etq-nums">' + nums + '</span></div>';
     });
-    h += '<div class="etq-hoja"><div class="etq"><div class="etq-cab"><span class="etq-tit">KDMs</span><span class="etq-fecha">' + esc(etqFecha(etq.fecha)) + '</span></div>' +
+    h += '<div class="etq q' + (i % 4) + '"><div class="etq-cab"><span class="etq-tit">KDMs</span><span class="etq-fecha">' + esc(etqFecha(etq.fecha)) + '</span></div>' +
       '<div class="etq-filas">' + filas + '</div><div class="etq-pie"><span></span>' +
-      '<span>' + (etiquetas.length > 1 ? 'Etiqueta ' + (i + 1) + ' de ' + etiquetas.length : '') + '</span></div></div></div>';
+      '<span>' + (etiquetas.length > 1 ? 'Etiqueta ' + (i + 1) + ' de ' + etiquetas.length : '') + '</span></div></div>';
   }
-  h += '</div><div class="etq-ui etq-nota">' +
+  h += '</div></div><div class="etq-ui etq-nota">' +
     (nFuera ? nFuera + (nFuera === 1 ? ' película quitada' : ' películas quitadas') + ' · <button type="button" class="linkbtn" data-e="todas">volver a ponerlas</button> · ' : '') +
     'Si al imprimir no caben las etiquetas, pon los márgenes en «Ninguno» en el cuadro de impresión.</div></div>';
   el.innerHTML = h;
