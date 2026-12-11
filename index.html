@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lector de KDMs</title>
 <!--
-  Babel · Lector de KDMs — v1.6
+  Babel · Lector de KDMs — v1.7
+  v1.7: etiqueta imprimible para el pen (1/4 de A4, una por hoja): películas, números 1–5 y fecha.
   v1.6: las salas de los servidores se guardan en Supabase (tabla kdm_servidores), no en el código.
   v1.5: envía también a la Lista de Ingestas del Babel (tabla peliculas, campo kdm).
         Pestañas Babel / Mostra en el panel de envío.
@@ -186,13 +187,46 @@ select{font:inherit;font-size:13px;border:1px solid var(--line);background:var(-
 .dcp .dkdm .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;margin-bottom:4px}
 .dcp .dkdm .kline{display:flex;justify-content:space-between;gap:8px;padding:2px 0;align-items:center}
 .dcp .dfoot{padding:8px 16px;border-top:1px solid var(--line);font-size:11px;color:var(--muted);word-break:break-all;background:var(--panel-2)}
+/* Etiqueta para el pen (1/4 de A4 horizontal) */
+#etqModal{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.5);z-index:60;overflow:auto;padding:24px 12px}
+.etq-box{background:var(--panel);color:var(--ink);border-radius:14px;max-width:1040px;margin:0 auto;padding:16px}
+.etq-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.etq-top .grow{flex:1 1 300px}
+.etq-top span,.etq-nota{font-size:12px;color:var(--muted)}
+.etq-nota{margin-top:10px;text-align:center}
+.etq-hojas{text-align:center}
+.etq-hoja{display:inline}
+.etq{display:inline-flex;flex-direction:column;vertical-align:top;text-align:left;width:148.5mm;height:105mm;box-sizing:border-box;padding:7mm 8mm 6mm;margin:6px;background:#fff;color:#000;border:1px dashed #999;font-family:Arial,Helvetica,sans-serif;overflow:hidden;position:relative}
+.etq-cab{display:flex;align-items:baseline;justify-content:space-between;border-bottom:.5mm solid #000;padding-bottom:1.5mm;margin-bottom:1.5mm}
+.etq-tit{font-size:20pt;font-weight:800}
+.etq-fecha{font-size:9pt;color:#333}
+.etq-filas{flex:1}
+.etq-fila{display:flex;align-items:center;height:10.5mm;border-bottom:.2mm solid #ddd}
+.etq-nom{flex:1;min-width:0;font-size:13pt;font-weight:700;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;outline:none;cursor:text;padding:1mm 0}
+.etq-nom.l1{font-size:11pt} .etq-nom.l2{font-size:9.5pt}
+.etq-nom:focus{background:#fff6cc;text-overflow:clip}
+.etq-x{border:none;background:none;color:#999;padding:2px 6px;font-size:12px}
+.etq-x:hover{color:#a52a1e}
+.etq-nums{display:flex;flex-shrink:0}
+.etq-nums span{width:11mm;text-align:center;font-size:16pt;font-weight:600}
+.etq-pie{display:flex;justify-content:space-between;font-size:7.5pt;color:#555;margin-top:1mm}
+@media print{
+  @page{size:A4 landscape;margin:0}
+  body.etq-abierta{background:#fff}
+  body.etq-abierta .wrap,body.etq-abierta #toast,body.etq-abierta .etq-ui{display:none !important}
+  body.etq-abierta #etqModal{position:static;background:none;padding:0;overflow:visible}
+  body.etq-abierta .etq-box{padding:0;margin:0;max-width:none;border-radius:0;background:none}
+  body.etq-abierta .etq-hoja{display:block;position:relative;width:297mm;height:209mm;overflow:hidden;page-break-after:always}
+  body.etq-abierta .etq-hoja:last-child{page-break-after:auto}
+  body.etq-abierta .etq{position:absolute;top:0;left:0;display:flex;margin:0;border:.2mm dashed #aaa}
+}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div>
-      <h1>Lector de KDMs <small>v1.6</small></h1>
+      <h1>Lector de KDMs <small>v1.7</small></h1>
       <div class="sub">Arrastra las KDMs (.zip o .xml) para ver su validez, o la carpeta de un DCP para saber si está encriptado.</div>
     </div>
     <div>
@@ -217,6 +251,7 @@ select{font:inherit;font-size:13px;border:1px solid var(--line);background:var(-
         <input id="pTo" type="date" title="Último día de proyección">
         <button id="pClear" title="Quitar periodo">✕</button>
       </div>
+      <button id="btnEtq" class="primary" title="Etiqueta imprimible con las películas de las KDMs cargadas">Etiqueta para el pen</button>
       <button id="btnCopy">Copiar resumen</button>
       <button id="btnCsv">CSV</button>
       <button id="btnClear">Vaciar</button>
@@ -260,6 +295,7 @@ select{font:inherit;font-size:13px;border:1px solid var(--line);background:var(-
   </footer>
 </div>
 <div id="toast"></div>
+<div id="etqModal" class="hidden"></div>
 
 <script>
 (function(){
@@ -772,6 +808,7 @@ function render(){
   $('kdmZone').className = hasK ? '' : 'hidden';
   $('srvPanel').className = hasK ? 'panel' : 'panel hidden';
   $('pFrom').parentNode.style.display = hasK ? '' : 'none';
+  $('btnEtq').style.display = hasK ? '' : 'none';
   if (!hasK){ renderDest(); return; }
 
   var now = new Date(), per = getPeriod(), hasPer = !!(per.from || per.to);
@@ -1709,6 +1746,116 @@ function renderSrvNota(){
   el.innerHTML = t;
 }
 srvLoad();
+
+/* ================================================================
+   Etiqueta para el pen (v1.7)
+   Una etiqueta de 1/4 de A4 horizontal (148,5 × 105 mm, una por hoja)
+   con las películas de las KDMs cargadas y los números 1–5 de cada una,
+   para rodear con boli las salas en que ya se han ingestado.
+   El nombre sale de la Lista de Ingestas (Babel o Mostra) si la película
+   está allí; si no, del título de la CPL. Se puede corregir en la vista
+   previa antes de imprimir.
+   ================================================================ */
+var etq = { nombres: {}, fuera: {}, abierta: false, fecha: null };
+var ETQ_FILAS = 7;   // películas por etiqueta
+
+// "WildHorseNine" → "Wild Horse Nine"
+function bonito(s){
+  return String(s || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+}
+function nombreLista(f){
+  var ids = ['babel', 'mostra'];
+  for (var i = 0; i < ids.length; i++){
+    var d = DESTS[ids[i]];
+    if (!d.rows || d.error) continue;
+    for (var j = 0; j < f.titles.length; j++){
+      var m = destMatch(d, f.titles[j], f.film);
+      if (m && m.id){ var r = dRow(d, m.id); if (r && r.pelicula) return r.pelicula; }
+    }
+  }
+  return '';
+}
+function etqPeliculas(){
+  var films = {}, order = [];
+  state.kdms.forEach(function(k){
+    var key = k.parsed.film.toLowerCase(), f = films[key];
+    if (!f){ f = films[key] = { key: key, film: k.parsed.film, titles: [] }; order.push(key); }
+    if (f.titles.indexOf(k.title) < 0) f.titles.push(k.title);
+  });
+  var out = [];
+  order.forEach(function(key){
+    var f = films[key];
+    f.nombre = etq.nombres.hasOwnProperty(key) ? etq.nombres[key] : (nombreLista(f) || bonito(f.film));
+    out.push(f);
+  });
+  out.sort(function(a, b){ return a.nombre.toLowerCase() < b.nombre.toLowerCase() ? -1 : 1; });
+  return out;
+}
+function etqFecha(d){ return pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear() + ', ' + fmtTime(d); }
+
+function renderEtq(){
+  var el = $('etqModal');
+  if (!etq.abierta){ el.className = 'hidden'; el.innerHTML = ''; document.body.className = document.body.className.replace(/\s*etq-abierta/g, ''); return; }
+  var todas = etqPeliculas(), pelis = todas.filter(function(f){ return !etq.fuera[f.key]; });
+  var nFuera = todas.length - pelis.length, etiquetas = [], i, j;
+  for (i = 0; i < pelis.length; i += ETQ_FILAS) etiquetas.push(pelis.slice(i, i + ETQ_FILAS));
+  if (!etiquetas.length) etiquetas.push([]);
+
+  var h = '<div class="etq-box"><div class="etq-ui etq-top"><div class="grow"><b>Etiqueta para el pen</b><br>' +
+    '<span>Un cuarto de A4 horizontal, una por hoja. Pulsa un nombre para corregirlo; ✕ lo quita de la etiqueta.</span></div>' +
+    '<button type="button" class="primary" data-e="print"' + (pelis.length ? '' : ' disabled') + '>Imprimir</button> <button type="button" data-e="close">Cerrar</button></div>' +
+    '<div class="etq-hojas">';
+  for (i = 0; i < etiquetas.length; i++){
+    var filas = '';
+    etiquetas[i].forEach(function(f){
+      var nums = '';
+      for (j = 0; j < 5; j++) nums += '<span>' + (j + 1) + '</span>';
+      var largo = f.nombre.length > 32 ? ' l2' : f.nombre.length > 22 ? ' l1' : '';
+      filas += '<div class="etq-fila"><span class="etq-nom' + largo + '" contenteditable="true" spellcheck="false" data-key="' + esc(f.key) + '">' + esc(f.nombre) + '</span>' +
+        '<button type="button" class="etq-x etq-ui" data-quitar="' + esc(f.key) + '" title="Quitar de la etiqueta">✕</button>' +
+        '<span class="etq-nums">' + nums + '</span></div>';
+    });
+    h += '<div class="etq-hoja"><div class="etq"><div class="etq-cab"><span class="etq-tit">KDMs</span><span class="etq-fecha">' + esc(etqFecha(etq.fecha)) + '</span></div>' +
+      '<div class="etq-filas">' + filas + '</div><div class="etq-pie"><span></span>' +
+      '<span>' + (etiquetas.length > 1 ? 'Etiqueta ' + (i + 1) + ' de ' + etiquetas.length : '') + '</span></div></div></div>';
+  }
+  h += '</div><div class="etq-ui etq-nota">' +
+    (nFuera ? nFuera + (nFuera === 1 ? ' película quitada' : ' películas quitadas') + ' · <button type="button" class="linkbtn" data-e="todas">volver a ponerlas</button> · ' : '') +
+    'Si al imprimir no caben las etiquetas, pon los márgenes en «Ninguno» en el cuadro de impresión.</div></div>';
+  el.innerHTML = h;
+  el.className = '';
+  if (!/etq-abierta/.test(document.body.className)) document.body.className += ' etq-abierta';
+}
+function abrirEtq(){
+  if (!state.kdms.length) return;
+  etq.abierta = true; etq.fecha = new Date();
+  renderEtq();
+}
+function imprimirEtq(){
+  // La fecha es la del momento de imprimir
+  etq.fecha = new Date();
+  var f = etqFecha(etq.fecha), l = $('etqModal').getElementsByClassName('etq-fecha');
+  for (var i = 0; i < l.length; i++) l[i].textContent = f;
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  window.print();
+}
+$('btnEtq').addEventListener('click', abrirEtq);
+$('etqModal').addEventListener('click', function(e){
+  var t = e.target, a = t.getAttribute && t.getAttribute('data-e'), q = t.getAttribute && t.getAttribute('data-quitar');
+  if (t === this || a === 'close'){ etq.abierta = false; renderEtq(); }
+  else if (a === 'print') imprimirEtq();
+  else if (a === 'todas'){ etq.fuera = {}; renderEtq(); }
+  else if (q){ etq.fuera[q] = true; renderEtq(); }
+});
+$('etqModal').addEventListener('input', function(e){
+  var k = e.target.getAttribute && e.target.getAttribute('data-key');
+  if (k) etq.nombres[k] = (e.target.textContent || '').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+});
+$('etqModal').addEventListener('keydown', function(e){
+  var k = e.target.getAttribute && e.target.getAttribute('data-key');
+  if (k && e.keyCode === 13){ e.preventDefault(); e.target.blur(); }   // Enter: terminar de escribir (sin saltos de línea)
+});
+document.addEventListener('keydown', function(e){ if (e.keyCode === 27 && etq.abierta){ etq.abierta = false; renderEtq(); } });
 
 /* Tema */
 function applyTheme(t){
